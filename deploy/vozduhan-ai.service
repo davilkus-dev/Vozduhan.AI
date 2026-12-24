@@ -1,5 +1,5 @@
 [Unit]
-Description=Vozduhan.AI Telegram bot
+Description=Submission queues Telegram bot
 Wants=network-online.target
 After=network-online.target
 StartLimitIntervalSec=0
@@ -10,7 +10,7 @@ User=davilkus
 WorkingDirectory=/opt/vozduhan-ai
 EnvironmentFile=/etc/vozduhan-ai.env
 Environment=BOT_CONFIG_PATH=/etc/vozduhan-ai.json
-Environment=BOT_DATA_PATH=/var/lib/vozduhan-ai/vozduhan.db
+Environment=BOT_DATA_PATH=/var/lib/vozduhan-ai/queues.db
 StateDirectory=vozduhan-ai
 StateDirectoryMode=0700
 UMask=0077
