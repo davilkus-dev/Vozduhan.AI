@@ -71,7 +71,7 @@ public sealed partial class BotWorker(BotConfig config, BotStore store, Telegram
         ];
         foreach (var type in new[] { "default", "all_private_chats", "all_group_chats" })
             await telegram.Call("deleteMyCommands", new { scope = new { type } }, ct);
-        foreach (var chat in new[] { config.GroupId, config.OwnerId, config.HeadId }.Where(x => x != 0).Distinct())
+        foreach (var chat in new[] { config.GroupId, config.OwnerId ?? 0, config.HeadId ?? 0 }.Where(x => x != 0).Distinct())
             try
             {
                 await telegram.Call("setMyCommands", new { commands = chat == config.GroupId ? queues : [.. queues, .. students],
@@ -158,7 +158,7 @@ public sealed partial class BotWorker(BotConfig config, BotStore store, Telegram
             log.LogWarning("Can't delete a message in the queue topic: {Error}", e.Description);
             if (nextWarning > Clock()) return;
             nextWarning = Clock().AddDays(1);
-            await telegram.Send(config.OwnerId, 0, "⚠️ Не могу удалить сообщение в теме с очередями. Проверь, что я админ с правом удалять сообщения.", ct);
+            await telegram.Send(config.OwnerId ?? 0, 0, "⚠️ Не могу удалить сообщение в теме с очередями. Проверь, что я админ с правом удалять сообщения.", ct);
         }
     }
     /// <summary>Notices of Telegram itself: some of them can't be deleted.</summary>

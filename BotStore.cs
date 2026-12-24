@@ -32,6 +32,7 @@ public sealed class BotStore : IDisposable
             CREATE TABLE IF NOT EXISTS entries(id INTEGER PRIMARY KEY AUTOINCREMENT, queue INTEGER NOT NULL, user_id INTEGER NOT NULL, UNIQUE(queue, user_id));
             CREATE TABLE IF NOT EXISTS asks(chat INTEGER NOT NULL, actor INTEGER NOT NULL, message INTEGER NOT NULL, topic TEXT NULL, date TEXT NULL,
                 PRIMARY KEY(chat, actor));
+            CREATE TABLE IF NOT EXISTS editors(role TEXT PRIMARY KEY, id INTEGER NOT NULL);
             """);
     }
 
@@ -80,28 +81,43 @@ public sealed class BotStore : IDisposable
     public List<long> Unknown() => Query("SELECT DISTINCT user_id FROM entries WHERE user_id NOT IN (SELECT id FROM students) ORDER BY user_id", r => r.GetInt64(0));
 
     /// <summary>
-    /// The first start: takes active students from the database of the old bot (read only). Null — already done or there is no old database.
+    /// The first start: takes active students and the IDs of the developer and the head from the database of the old bot (read only).
+    /// Null — already done or there is no old database.
     /// </summary>
     public int? ImportOld(string oldPath)
     {
-        if (Query("PRAGMA user_version", r => r.GetInt32(0))[0] > 0) return null;
+        var version = Query("PRAGMA user_version", r => r.GetInt32(0))[0]; // 1 — students were imported before editors were
+        if (version >= 2) return null;
         int? count = null;
         if (File.Exists(oldPath))
         {
             using var old = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = oldPath, Mode = SqliteOpenMode.ReadOnly, Pooling = false }.ToString());
             old.Open();
-            using var command = old.CreateCommand();
-            command.CommandText = "SELECT payload FROM registry_versions ORDER BY id DESC LIMIT 1";
-            using var registry = JsonDocument.Parse(command.ExecuteScalar() as string ?? "{}");
+            JsonDocument Read(string sql)
+            {
+                using var command = old.CreateCommand();
+                command.CommandText = sql;
+                return JsonDocument.Parse(command.ExecuteScalar() as string ?? "{}");
+            }
+            using var registry = Read("SELECT payload FROM registry_versions ORDER BY id DESC LIMIT 1");
+            using var config = Read("SELECT value FROM kv WHERE key='registry'"); // the old bot kept its whole config there
+            void SaveEditor(string role, long id) { if (id > 0) Exec("INSERT OR REPLACE INTO editors VALUES($r,$id)", ("r", role), ("id", id)); }
+            SaveEditor("owner", config.RootElement.Number("ownerId"));
             count = 0;
             if (registry.RootElement.Field("members") is { ValueKind: JsonValueKind.Array } members)
                 foreach (var m in members.EnumerateArray())
                     if (m.Number("userId") is > 0 and var id && m.Text("fullName") is { Length: > 0 } name && m.Field("active").ValueKind != JsonValueKind.False)
-                        count += Exec("INSERT OR IGNORE INTO students VALUES($id,$n)", ("id", id), ("n", name));
+                    {
+                        if (m.Text("role") == "head") SaveEditor("head", id);
+                        if (version == 0) count += Exec("INSERT OR IGNORE INTO students VALUES($id,$n)", ("id", id), ("n", name));
+                    }
         }
-        Exec("PRAGMA user_version=1");
+        Exec("PRAGMA user_version=2");
         return count;
     }
+
+    /// <summary>«owner» or «head» of the old bot.</summary>
+    public long? Editor(string role) => Query("SELECT id FROM editors WHERE role=$r", r => (long?)r.GetInt64(0), ("r", role)).FirstOrDefault();
 
     // ---------- Queues ----------
 

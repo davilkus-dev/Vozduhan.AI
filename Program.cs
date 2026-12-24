@@ -35,6 +35,9 @@ builder.Services.AddHostedService<BotWorker>();
 using var host = builder.Build();
 var log = host.Services.GetRequiredService<ILogger<BotStore>>();
 var oldPath = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(dataPath))!, "vozduhan.db");
-try { if (store.ImportOld(oldPath) is { } count) log.LogInformation("Imported {Count} students from {Path}", count, oldPath); }
-catch (Exception e) { log.LogWarning(e, "Students were not imported from {Path}; trying again at the next start", oldPath); }
+try { if (store.ImportOld(oldPath) is { } count) log.LogInformation("Imported {Count} students and the editors from {Path}", count, oldPath); }
+catch (Exception e) { log.LogWarning(e, "Nothing was imported from {Path}; trying again at the next start", oldPath); }
+config.OwnerId ??= store.Editor("owner") ?? throw new InvalidDataException("Config: set ownerId (your Telegram ID)");
+config.HeadId ??= store.Editor("head") ?? 0;
+log.LogInformation("Developer: {Owner}; head: {Head}", config.OwnerId, config.HeadId);
 await host.RunAsync();

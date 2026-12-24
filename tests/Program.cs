@@ -263,9 +263,11 @@ try
             using var c = db.CreateCommand();
             c.CommandText = """
                 PRAGMA journal_mode=WAL;
+                CREATE TABLE kv(key TEXT PRIMARY KEY, value TEXT NOT NULL);
+                INSERT INTO kv VALUES('registry','{"ownerId":77,"groupId":-100}');
                 CREATE TABLE registry_versions(id INTEGER PRIMARY KEY AUTOINCREMENT, time INTEGER, actor INTEGER, source TEXT, summary TEXT, payload TEXT NOT NULL);
-                INSERT INTO registry_versions(payload) VALUES('{"members":[{"userId":1,"fullName":"Старая Версия"}]}'),
-                ('{"members":[{"userId":10,"fullName":"Иванова Анна","active":true},{"userId":11,"fullName":"Ушёл","active":false},{"fullName":"Без ID","active":true}]}');
+                INSERT INTO registry_versions(payload) VALUES('{"members":[{"userId":1,"fullName":"Старая Версия","role":"head"}]}'),
+                ('{"members":[{"userId":10,"fullName":"Иванова Анна","role":"head","active":true},{"userId":11,"fullName":"Ушёл","role":"head","active":false},{"fullName":"Без ID","active":true}]}');
                 """;
             c.ExecuteNonQuery();
         }
@@ -273,10 +275,12 @@ try
         using (var s = new BotStore(Path.Combine(dir, "queues.db")))
         {
             Assert(s.ImportOld(old) == 1 && s.Students() is [{ Id: 10, Name: "Иванова Анна" }], "Import");
+            Assert(s.Editor("owner") == 77 && s.Editor("head") == 10, $"Editors {s.Editor("owner")}, {s.Editor("head")}");
             s.RemoveStudent(10);
             Assert(s.ImportOld(old) is null && s.Students().Count == 0, "Imported twice");
         }
         using (var s = new BotStore(Path.Combine(dir, "other.db"))) Assert(s.ImportOld(Path.Combine(dir, "none.db")) is null, "No old database");
+        using (var s = new BotStore(Path.Combine(dir, "other.db"))) Assert(s.Editor("owner") is null && s.Editor("head") is null, "Invented editors");
         try { using var s = new BotStore(old); throw new Exception("The old database was opened as a new one"); } catch (InvalidDataException) { }
         Assert(before.SequenceEqual(File.ReadAllBytes(old)), "The old database changed");
         return Task.CompletedTask;
@@ -287,7 +291,7 @@ try
         BotConfig Load(string json) => JsonSerializer.Deserialize<BotConfig>(json, Json.Options)!;
         var c = Load("""{"ownerId":1,"groupId":-100,"chatTopicId":7,"queueTopicId":30,"model":"x","web":{"enabled":true},"members":[]}""");
         c.Validate(); Assert(c.CanEdit(1) && !c.CanEdit(0) && !c.CanEdit(5), "Rights");
-        foreach (var bad in new[] { "{}", """{"ownerId":1,"groupId":-100}""", """{"ownerId":1,"groupId":-100,"queueTopicId":1}""", """{"ownerId":1,"groupId":5,"queueTopicId":3}""" })
+        foreach (var bad in new[] { "{}", """{"ownerId":0,"groupId":-100,"queueTopicId":30}""", """{"ownerId":1,"groupId":-100}""", """{"ownerId":1,"groupId":-100,"queueTopicId":1}""", """{"ownerId":1,"groupId":5,"queueTopicId":3}""" })
             try { Load(bad).Validate(); throw new Exception("Accepted " + bad); } catch (InvalidDataException) { }
         return Task.CompletedTask;
     });
